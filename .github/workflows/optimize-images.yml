@@ -1,0 +1,57 @@
+name: Optimize images to WebP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.png'
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save sharp
+      - name: Convert images to WebP (max 1000px)
+        run: |
+          node -e "
+          const fs = require('fs');
+          const path = require('path');
+          const sharp = require('sharp');
+          function walk(d) {
+            let out = [];
+            for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+              if (e.name === '.git' || e.name === '.github' || e.name === 'node_modules') continue;
+              const p = path.join(d, e.name);
+              out = e.isDirectory() ? out.concat(walk(p)) : out.concat(p);
+            }
+            return out;
+          }
+          (async () => {
+            for (const f of walk('.').filter(x => /\.(jpe?g|png)$/i.test(x))) {
+              const out = f.replace(/\.(jpe?g|png)$/i, '.webp');
+              if (fs.existsSync(out)) continue;
+              await sharp(f)
+                .resize({ width: 1000, withoutEnlargement: true })
+                .webp({ quality: 76, effort: 6 })
+                .toFile(out);
+              console.log('Created', out);
+            }
+          })();
+          "
+      - name: Commit WebP files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .
+          git diff --cached --quiet || git commit -m "chore: generate optimized WebP images"
+          git push
